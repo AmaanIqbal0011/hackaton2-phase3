@@ -62,7 +62,7 @@ const HeroSection = () => {
           <div className="flex flex-col sm:flex-row justify-center gap-5">
 
             <Link
-              href="/signup"
+              href="/dashboard"
               className="group relative px-10 py-4 rounded-xl bg-white text-indigo-700 font-semibold shadow-xl hover:shadow-2xl transition-all"
             >
               <span className="relative z-10 flex items-center gap-2 justify-center">
