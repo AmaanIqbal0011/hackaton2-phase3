@@ -9,11 +9,15 @@ interface StatCardProps {
 
 const StatCard: React.FC<StatCardProps> = ({ icon, value, label, className = '' }) => {
   return (
-    <div className={`bg-white rounded-xl shadow-md p-6 flex items-center ${className}`}>
-      <div className="mr-4 text-2xl">{icon}</div>
-      <div>
-        <div className="text-2xl font-bold text-gray-800">{value}</div>
-        <div className="text-sm text-gray-500">{label}</div>
+    <div className={`relative overflow-hidden rounded-2xl border p-6 transition-all duration-300 hover:-translate-y-0.5 hover:shadow-md ${className}`}>
+      <div className="flex items-center gap-4">
+        <div className="w-12 h-12 rounded-xl flex items-center justify-center text-2xl bg-white/80 shadow-sm">
+          {icon}
+        </div>
+        <div>
+          <div className="text-3xl font-bold text-gray-900 leading-none">{value}</div>
+          <div className="text-sm text-gray-500 mt-1 font-medium">{label}</div>
+        </div>
       </div>
     </div>
   );

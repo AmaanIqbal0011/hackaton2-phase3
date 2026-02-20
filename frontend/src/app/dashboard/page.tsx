@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useState, useCallback } from "react";
 import { useRouter } from "next/navigation";
 import axios from "axios";
 
@@ -14,6 +14,16 @@ import { calculateTaskStats } from "@/lib/tasks";
 import { Todo, User } from "@/lib/types";
 import SetTaskForm from "../components/forms/SetTaskForm";
 
+const API_BASE =
+  process.env.NEXT_PUBLIC_BACKEND_URL ||
+  process.env.NEXT_PUBLIC_API_BASE_URL ||
+  "http://localhost:8000";
+
+interface Toast {
+  id: number;
+  message: string;
+  type: "success" | "error";
+}
 
 function useCurrentUser() {
   const [user, setUser] = useState<{ name: string; email: string } | null>(null);
@@ -39,34 +49,49 @@ function useCurrentUser() {
   return user;
 }
 
-/* ---------------- CONFIG ---------------- */
-const API_BASE =
-  process.env.NEXT_PUBLIC_BACKEND_URL ||
-  process.env.NEXT_PUBLIC_API_BASE_URL ||
-  "http://localhost:8000";
+let toastIdCounter = 0;
 
-/* ================= PAGE ================= */
 export default function DashboardPage() {
   const router = useRouter();
-    const userName = useCurrentUser();
-
+  const userName = useCurrentUser();
 
   const [user, setUser] = useState<User | null>(null);
   const [todos, setTodos] = useState<Todo[]>([]);
   const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
+  const [toasts, setToasts] = useState<Toast[]>([]);
 
   const [filter, setFilter] = useState<"all" | "active" | "completed">("all");
   const [searchQuery, setSearchQuery] = useState("");
   const [showAddForm, setShowAddForm] = useState(false);
   const [editingTodo, setEditingTodo] = useState<Todo | null>(null);
 
+  const addToast = useCallback((message: string, type: "success" | "error") => {
+    const id = ++toastIdCounter;
+    setToasts((prev) => [...prev, { id, message, type }]);
+    setTimeout(() => {
+      setToasts((prev) => prev.filter((t) => t.id !== id));
+    }, 4000);
+  }, []);
 
+  const removeToast = useCallback((id: number) => {
+    setToasts((prev) => prev.filter((t) => t.id !== id));
+  }, []);
 
-  /* ---------------- AUTH ---------------- */
+  useEffect(() => {
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        if (editingTodo) setEditingTodo(null);
+        else if (showAddForm) setShowAddForm(false);
+      }
+    };
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, [editingTodo, showAddForm]);
+
   useEffect(() => {
     checkAuth();
-  });
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   const checkAuth = async () => {
     try {
@@ -91,7 +116,6 @@ export default function DashboardPage() {
     }
   };
 
-  /* ---------------- TODOS ---------------- */
   const fetchTodos = async () => {
     try {
       const res = await axios.get(`${API_BASE}/api/todos`, {
@@ -101,7 +125,7 @@ export default function DashboardPage() {
       });
       setTodos(res.data);
     } catch {
-      setError("Failed to load todos");
+      addToast("Failed to load todos", "error");
     }
   };
 
@@ -118,9 +142,10 @@ export default function DashboardPage() {
       );
       setTodos((prev) => [res.data, ...prev]);
       setShowAddForm(false);
+      addToast("Task created successfully", "success");
       return res.data;
     } catch {
-      setError("Failed to create todo");
+      addToast("Failed to create task", "error");
       throw new Error("Failed to create todo");
     }
   };
@@ -136,22 +161,27 @@ export default function DashboardPage() {
         { completed: !completed },
         { headers: { Authorization: `Bearer ${localStorage.getItem("access_token")}` } }
       );
+      addToast(!completed ? "Task completed! 🎉" : "Task reopened", "success");
     } catch {
       setTodos((prev) =>
         prev.map((todo) => (todo.id === id ? { ...todo, completed } : todo))
       );
-      setError("Failed to update todo");
+      addToast("Failed to update task", "error");
     }
   };
 
   const deleteTodo = async (id: number) => {
+    const backup = todos;
+    setTodos((prev) => prev.filter((t) => t.id !== id));
+
     try {
       await axios.delete(`${API_BASE}/api/todos/${id}`, {
         headers: { Authorization: `Bearer ${localStorage.getItem("access_token")}` },
       });
-      setTodos((prev) => prev.filter((t) => t.id !== id));
+      addToast("Task deleted", "success");
     } catch {
-      setError("Failed to delete todo");
+      setTodos(backup);
+      addToast("Failed to delete task", "error");
     }
   };
 
@@ -164,8 +194,9 @@ export default function DashboardPage() {
         updated,
         { headers: { Authorization: `Bearer ${localStorage.getItem("access_token")}` } }
       );
+      addToast("Task updated", "success");
     } catch {
-      setError("Failed to update todo");
+      addToast("Failed to update task", "error");
     }
   };
 
@@ -180,12 +211,15 @@ export default function DashboardPage() {
     )
     .filter((t) => t.title.toLowerCase().includes(searchQuery.toLowerCase()));
 
+  const stats = calculateTaskStats(todos);
+  const completionPercent = stats.total > 0 ? Math.round((stats.completed / stats.total) * 100) : 0;
+
   if (loading) {
     return (
-      <div className="min-h-screen bg-linear-to-br from-indigo-50 via-white to-purple-50 flex items-center justify-center">
-        <div className="text-center">
-          <div className="inline-block animate-spin rounded-full h-12 w-12 border-4 border-indigo-200 border-t-indigo-600 mb-4"></div>
-          <p className="text-lg font-medium text-gray-700">Loading your workspace...</p>
+      <div className="min-h-screen bg-gray-50 flex items-center justify-center">
+        <div className="text-center animate-fade-in">
+          <div className="inline-block animate-spin rounded-full h-10 w-10 border-[3px] border-indigo-100 border-t-indigo-600 mb-4" />
+          <p className="text-sm font-medium text-gray-500">Loading your workspace...</p>
         </div>
       </div>
     );
@@ -194,251 +228,235 @@ export default function DashboardPage() {
   if (!user) return null;
 
   return (
-    
-    <div className="min-h-screen bg-linear-to-br from-indigo-50 via-white to-purple-50">
+    <div className="min-h-screen bg-gray-50">
       {/* HEADER */}
-      <header className="bg-white/80 backdrop-blur-md border-b border-gray-200 sticky top-0 z-40 shadow-sm">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-4">
-          <div className="flex justify-between items-center">
-            <div className="flex items-center space-x-3">
-              <div className="w-10 h-10 bg-linear-to-br from-indigo-600 to-purple-600 rounded-xl flex items-center justify-center shadow-lg">
-                <svg className="w-6 h-6 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+      <header className="bg-white border-b border-gray-100 sticky top-0 z-40">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+          <div className="flex justify-between items-center h-16">
+            <div className="flex items-center gap-3">
+              <div className="w-9 h-9 bg-gradient-to-br from-indigo-600 to-purple-600 rounded-xl flex items-center justify-center shadow-sm">
+                <svg className="w-5 h-5 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                   <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2" />
                 </svg>
               </div>
               <div>
-                
-                <h1 className="text-2xl font-bold bg-linear-to-r from-indigo-600 to-purple-600 bg-clip-text text-transparent">
-                  TaskFlow
-                </h1>
-                <p className="text-xs text-gray-500 hidden sm:block">Stay organized, achieve more</p>
+                <h1 className="text-lg font-bold text-gray-900">TaskFlow</h1>
+                <p className="text-[11px] text-gray-400 hidden sm:block leading-none">Stay organized, achieve more</p>
               </div>
             </div>
-            
-            <div className="flex items-center space-x-4">
-              <div className="hidden sm:flex items-center space-x-2 px-4 py-2 bg-linear-to-r from-indigo-50 to-purple-50 rounded-full">
-                <div className="w-8 h-8 bg-linear-to-br from-indigo-500 to-purple-500 rounded-full flex items-center justify-center text-white font-semibold text-sm">
-                 {userName?.name?.charAt(0).toUpperCase() || "U"}
-                  
+
+            <div className="flex items-center gap-3">
+              <div className="hidden sm:flex items-center gap-2.5 px-3 py-1.5 bg-gray-50 rounded-xl border border-gray-100">
+                <div className="w-7 h-7 bg-gradient-to-br from-indigo-500 to-purple-500 rounded-lg flex items-center justify-center text-white font-semibold text-xs">
+                  {userName?.name?.charAt(0).toUpperCase() || "U"}
                 </div>
                 <span className="text-sm font-medium text-gray-700">{user.name}</span>
               </div>
               <button
                 onClick={logout}
-                className="px-4 py-2 text-sm font-medium text-white bg-linear-to-r from-red-500 to-pink-500 rounded-lg hover:from-red-600 hover:to-pink-600 transition-all duration-200 shadow-md hover:shadow-lg transform hover:-translate-y-0.5"
+                className="px-3.5 py-2 text-sm font-medium text-gray-500 hover:text-red-600 hover:bg-red-50 rounded-xl transition-colors duration-200"
               >
-                Logout
+                <span className="hidden sm:inline">Sign out</span>
+                <svg className="w-5 h-5 sm:hidden" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M17 16l4-4m0 0l-4-4m4 4H7m6 4v1a3 3 0 01-3 3H6a3 3 0 01-3-3V7a3 3 0 013-3h4a3 3 0 013 3v1" />
+                </svg>
               </button>
             </div>
           </div>
         </div>
       </header>
 
-      {/* STATISTICS */}
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
-        <StatisticsContainer stats={calculateTaskStats(todos)} />
-      </div>
+      <main className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6 sm:py-8 space-y-6">
+        {/* Welcome + Stats */}
+        <div className="animate-fade-in">
+          <h2 className="text-2xl sm:text-3xl font-bold text-gray-900 mb-1">
+            Welcome back{userName?.name ? `, ${userName.name}` : ""} 👋
+          </h2>
+          <p className="text-gray-500 text-sm mb-6">Here&apos;s an overview of your tasks</p>
+          <StatisticsContainer stats={stats} />
 
-      {/* MAIN CONTENT */}
-      <main className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pb-16 space-y-6">
-        {/* ERROR MESSAGE */}
-        {error && (
-          <div className="p-4 bg-red-50 border border-red-200 text-red-700 rounded-xl shadow-sm flex items-start space-x-3 animate-in fade-in slide-in-from-top-2 duration-300">
-            <svg className="w-5 h-5 text-red-500 mt-0.5 shrink-0" fill="currentColor" viewBox="0 0 20 20">
-              <path fillRule="evenodd" d="M10 18a8 8 0 100-16 8 8 0 000 16zM8.707 7.293a1 1 0 00-1.414 1.414L8.586 10l-1.293 1.293a1 1 0 101.414 1.414L10 11.414l1.293 1.293a1 1 0 001.414-1.414L11.414 10l1.293-1.293a1 1 0 00-1.414-1.414L10 8.586 8.707 7.293z" clipRule="evenodd" />
-            </svg>
-            <div className="flex-1">
-              <p className="font-medium">{error}</p>
+          {/* Progress bar */}
+          {stats.total > 0 && (
+            <div className="mt-4 bg-white rounded-2xl border border-gray-100 p-4">
+              <div className="flex items-center justify-between mb-2">
+                <span className="text-sm font-medium text-gray-700">Overall Progress</span>
+                <span className="text-sm font-bold text-indigo-600">{completionPercent}%</span>
+              </div>
+              <div className="h-2.5 bg-gray-100 rounded-full overflow-hidden">
+                <div
+                  className="h-full bg-gradient-to-r from-indigo-500 to-purple-500 rounded-full transition-all duration-700 ease-out"
+                  style={{ width: `${completionPercent}%` }}
+                />
+              </div>
+              <p className="text-xs text-gray-400 mt-2">
+                {stats.completed} of {stats.total} tasks completed
+              </p>
             </div>
-            <button onClick={() => setError(null)} className="text-red-400 hover:text-red-600 transition-colors">
-              <svg className="w-5 h-5" fill="currentColor" viewBox="0 0 20 20">
-                <path fillRule="evenodd" d="M4.293 4.293a1 1 0 011.414 0L10 8.586l4.293-4.293a1 1 0 111.414 1.414L11.414 10l4.293 4.293a1 1 0 01-1.414 1.414L10 11.414l-4.293 4.293a1 1 0 01-1.414-1.414L8.586 10 4.293 5.707a1 1 0 010-1.414z" clipRule="evenodd" />
-              </svg>
-            </button>
-          </div>
-        )}
+          )}
+        </div>
 
-        {/* ACTION BAR */}
-        <div className="bg-white rounded-2xl shadow-sm border border-gray-200 p-6">
-          <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between space-y-4 sm:space-y-0 gap-4">
-            <FilterControls
-              searchQuery={searchQuery}
-              setSearchQuery={setSearchQuery}
-              filter={filter}
-              setFilter={setFilter}
-            />
-            
+        {/* Task section */}
+        <div className="animate-fade-in">
+          <div className="flex flex-col sm:flex-row sm:justify-between sm:items-center gap-3 mb-4">
+            <div className="flex items-center gap-3">
+              <h3 className="text-lg font-medium text-gray-900">Your Tasks</h3>
+              {filteredTodos.length !== todos.length && (
+                <span className="text-xs font-medium text-gray-400 bg-gray-100 px-2.5 py-1 rounded-lg">
+                  {filteredTodos.length} of {todos.length}
+                </span>
+              )}
+            </div>
             <button
               onClick={() => setShowAddForm(true)}
-              className="inline-flex items-center justify-center px-6 py-3 text-sm font-semibold text-white bg-linear-to-r from-indigo-600 to-purple-600 rounded-xl hover:from-indigo-700 hover:to-purple-700 transition-all duration-200 shadow-md hover:shadow-xl transform hover:-translate-y-0.5 whitespace-nowrap"
+              className="inline-flex items-center gap-2 px-4 py-2.5 bg-gradient-to-r from-indigo-600 to-purple-600 text-white text-sm font-medium rounded-xl hover:from-indigo-700 hover:to-purple-700 shadow-md shadow-indigo-500/20 hover:shadow-lg hover:shadow-indigo-500/30 hover:-translate-y-0.5 transition-all duration-200"
             >
-              <svg className="w-5 h-5 mr-2" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+              <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                 <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 4v16m8-8H4" />
               </svg>
               Add Task
             </button>
           </div>
-        </div>
 
-        {/* TODOS LIST */}
-        {filteredTodos.length === 0 ? (
-          <EmptyState onAddTask={() => setShowAddForm(true)} />
-        ) : (
-          <div className="grid sm:grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-            {filteredTodos.map((todo, index) => (
-              <div
-                key={todo.id}
-                className="animate-in fade-in slide-in-from-bottom-4 duration-500"
-                style={{ animationDelay: `${index * 50}ms` }}
-              >
-                <TaskCard
-                  task={todo}
-                  isCompleted={todo.completed}
-                  onToggleComplete={toggleComplete}
-                  onDelete={deleteTodo}
-                  onEdit={() => setEditingTodo(todo)}
-                />
-              </div>
-            ))}
-          </div>
-        )}
+          <FilterControls filter={filter} setFilter={setFilter} searchQuery={searchQuery} setSearchQuery={setSearchQuery} />
 
-        {/* FLOATING ADD BUTTON (Mobile) */}
-        <button
-          onClick={() => setShowAddForm(true)}
-          className="fixed bottom-6 right-6 sm:hidden w-14 h-14 bg-linear-to-r from-indigo-600 to-purple-600 rounded-full shadow-2xl flex items-center justify-center text-white hover:from-indigo-700 hover:to-purple-700 transition-all duration-200 transform hover:scale-110 z-30"
-        >
-          <svg className="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 4v16m8-8H4" />
-          </svg>
-        </button>
-      </main>
-
-      {/* ADD TODO MODAL */}
-     {showAddForm && (
-  <div 
-    className="fixed inset-0 z-50 overflow-y-auto"
-    aria-labelledby="modal-title"
-    role="dialog"
-    aria-modal="true"
-  >
-    {/* Backdrop with improved animation */}
-    <div 
-      className="fixed inset-0 bg-linear-to-br from-black/70 via-black/60 to-indigo-900/40 backdrop-blur-md transition-opacity duration-300"
-      onClick={() => setShowAddForm(false)}
-    />
-    
-    {/* Modal Container */}
-    <div className="flex min-h-full items-center justify-center p-4 sm:p-6">
-      <div 
-        className="relative w-full max-w-lg transform transition-all duration-300 ease-out"
-        onClick={(e) => e.stopPropagation()}
-      >
-        {/* Decorative gradient background */}
-        <div className="absolute -inset-1 bg-linear-to-r from-indigo-500 via-purple-500 to-pink-500 rounded-3xl blur-lg opacity-30 animate-pulse" />
-        
-        {/* Main Modal */}
-        <div className="relative bg-white rounded-3xl shadow-2xl overflow-hidden">
-          {/* Header with gradient accent */}
-          <div className="relative bg-linear-to-r from-indigo-600 to-purple-600 px-6 sm:px-8 py-6">
-            <div className="absolute inset-0 bg-black/5" />
-            <div className="relative flex items-center justify-between">
-              <div className="flex items-center space-x-3">
-                <div className="w-12 h-12 bg-white/20 backdrop-blur-sm rounded-2xl flex items-center justify-center shadow-lg">
-                  <svg className="w-6 h-6 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 4v16m8-8H4" />
+          {filteredTodos.length === 0 ? (
+            todos.length === 0 ? (
+              <EmptyState onAddTask={() => setShowAddForm(true)} />
+            ) : (
+              <div className="flex flex-col items-center justify-center py-16 text-center">
+                <div className="w-16 h-16 bg-gray-100 rounded-2xl flex items-center justify-center mb-4">
+                  <svg className="w-8 h-8 text-gray-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.5} d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" />
                   </svg>
                 </div>
-                <div>
-                  <h2 id="modal-title" className="text-2xl font-bold text-white">
-                    Create New Task
-                  </h2>
-                  <p className="text-indigo-100 text-sm mt-0.5">Add a task to your workflow</p>
-                </div>
+                <p className="text-sm font-medium text-gray-600 mb-1">No matching tasks</p>
+                <p className="text-xs text-gray-400">Try adjusting your search or filter</p>
               </div>
-              
-              {/* Close button */}
+            )
+          ) : (
+            <div className="space-y-3 mt-4 stagger-children">
+              {filteredTodos.map((todo) => (
+                <div key={todo.id} className="animate-slide-up">
+                  <TaskCard
+                    task={todo}
+                    onToggleComplete={toggleComplete}
+                    onDelete={deleteTodo}
+                    onEdit={(task) => setEditingTodo(task as Todo)}
+                    isCompleted={todo.completed}
+                  />
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      </main>
+
+      {/* Add Task Modal */}
+      {showAddForm && (
+        <div
+          className="fixed inset-0 bg-black/40 backdrop-blur-sm z-50 flex items-center justify-center p-4 animate-fade-in"
+          onClick={() => setShowAddForm(false)}
+        >
+          <div
+            className="bg-white rounded-2xl shadow-2xl w-full max-w-md p-6 animate-scale-in"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex justify-between items-center mb-5">
+              <h3 className="text-lg font-semibold text-gray-900">New Task</h3>
               <button
                 onClick={() => setShowAddForm(false)}
-                className="group p-2 hover:bg-white/10 rounded-xl transition-all duration-200 backdrop-blur-sm"
-                aria-label="Close modal"
+                className="p-1.5 rounded-lg text-gray-400 hover:text-gray-600 hover:bg-gray-100 transition-colors"
               >
-                <svg 
-                  className="w-6 h-6 text-white/80 group-hover:text-white group-hover:rotate-90 transition-all duration-300" 
-                  fill="none" 
-                  stroke="currentColor" 
-                  viewBox="0 0 24 24"
-                >
+                <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                   <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
                 </svg>
               </button>
             </div>
-          </div>
-          
-          {/* Form Content */}
-          <div className="px-6 sm:px-8 py-8 bg-linear-to-br from-gray-50/50 to-white">
-            <AddTaskForm
-              onSubmit={handleAddTodo}
-              disabled={false}
-            />
-            
-            {/* Action Buttons */}
-            <div className="mt-6 flex flex-col-reverse sm:flex-row gap-3">
+            <AddTaskForm onSubmit={handleAddTodo} />
+            <div className="mt-5 flex justify-end gap-3">
               <button
                 onClick={() => setShowAddForm(false)}
-                className="flex-1 px-6 py-3 bg-white border-2 border-gray-200 hover:border-gray-300 text-gray-700 font-semibold rounded-xl transition-all duration-200 hover:shadow-md active:scale-95"
+                className="px-4 py-2.5 text-sm font-medium text-gray-700 bg-gray-100 rounded-xl hover:bg-gray-200 transition-colors"
               >
                 Cancel
               </button>
               <button
                 type="submit"
                 form="add-task-form"
-                className="flex-1 px-6 py-3 bg-linear-to-r from-indigo-600 to-purple-600 hover:from-indigo-700 hover:to-purple-700 text-white font-semibold rounded-xl shadow-lg hover:shadow-xl transition-all duration-200 transform hover:-translate-y-0.5 active:scale-95"
+                className="px-4 py-2.5 text-sm font-medium text-white bg-gradient-to-r from-indigo-600 to-purple-600 rounded-xl hover:from-indigo-700 hover:to-purple-700 shadow-lg shadow-indigo-500/20 transition-all duration-200"
               >
-                <span className="flex items-center justify-center">
-                  <svg className="w-5 h-5 mr-2" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M5 13l4 4L19 7" />
-                  </svg>
-                  Create Task
-                </span>
+                Create Task
               </button>
             </div>
           </div>
-          
-          {/* Bottom decorative accent */}
-          <div className="h-1 bg-linear-to-r from-indigo-600 via-purple-600 to-pink-600" />
         </div>
+      )}
+
+      {/* Edit Task Modal */}
+      {editingTodo && (
+        <div
+          className="fixed inset-0 bg-black/40 backdrop-blur-sm z-50 flex items-center justify-center p-4 animate-fade-in"
+          onClick={() => setEditingTodo(null)}
+        >
+          <div
+            className="bg-white rounded-2xl shadow-2xl w-full max-w-md p-6 animate-scale-in"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex justify-between items-center mb-5">
+              <h3 className="text-lg font-semibold text-gray-900">Edit Task</h3>
+              <button
+                onClick={() => setEditingTodo(null)}
+                className="p-1.5 rounded-lg text-gray-400 hover:text-gray-600 hover:bg-gray-100 transition-colors"
+              >
+                <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
+                </svg>
+              </button>
+            </div>
+            <SetTaskForm
+              onSubmit={async (title: string, description: string) => {
+                await editTodo({ ...editingTodo, title, description });
+                setEditingTodo(null);
+              }}
+              initialTitle={editingTodo.title}
+              initialDescription={editingTodo.description || ""}
+            />
+          </div>
+        </div>
+      )}
+
+      {/* Toast notifications */}
+      <div className="fixed bottom-6 right-6 z-50 flex flex-col gap-2">
+        {toasts.map((toast) => (
+          <div
+            key={toast.id}
+            className={`flex items-center gap-3 px-5 py-3.5 rounded-xl shadow-lg animate-slide-up ${
+              toast.type === "success"
+                ? "bg-white border border-green-200 text-green-700"
+                : "bg-white border border-red-200 text-red-700"
+            }`}
+          >
+            {toast.type === "success" ? (
+              <svg className="w-5 h-5 shrink-0 text-green-500" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z" />
+              </svg>
+            ) : (
+              <svg className="w-5 h-5 shrink-0 text-red-500" fill="currentColor" viewBox="0 0 20 20">
+                <path fillRule="evenodd" d="M10 18a8 8 0 100-16 8 8 0 000 16zM8.707 7.293a1 1 0 00-1.414 1.414L8.586 10l-1.293 1.293a1 1 0 101.414 1.414L10 11.414l1.293 1.293a1 1 0 001.414-1.414L11.414 10l1.293-1.293a1 1 0 00-1.414-1.414L10 8.586 8.707 7.293z" clipRule="evenodd" />
+              </svg>
+            )}
+            <span className="text-sm font-medium">{toast.message}</span>
+            <button
+              onClick={() => removeToast(toast.id)}
+              className="ml-1 p-1 rounded-lg hover:bg-gray-100 transition-colors"
+            >
+              <svg className="w-3.5 h-3.5 text-gray-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
+              </svg>
+            </button>
+          </div>
+        ))}
       </div>
-    </div>
-  </div>
-)}
-{editingTodo && (
-  <div className="fixed inset-0 z-50 bg-black/60 flex items-center justify-center">
-    <div className="bg-white rounded-xl p-6 w-full max-w-md">
-      <h2 className="text-xl font-bold mb-4">Edit Task</h2>
-
-      <SetTaskForm
-        initialTitle={editingTodo.title}
-        initialDescription={editingTodo.description ?? undefined}
-        onSubmit={async (title, description) => {
-          await editTodo({
-            ...editingTodo,
-            title,
-            description,
-          });
-          setEditingTodo(null);
-        }}
-      />
-
-      <button
-        className="mt-4 text-sm text-gray-500"
-        onClick={() => setEditingTodo(null)}
-      >
-        Cancel
-      </button>
-    </div>
-  </div>
-)}
     </div>
   );
 }

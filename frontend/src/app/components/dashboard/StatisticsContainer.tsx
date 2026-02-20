@@ -9,26 +9,28 @@ interface StatisticsContainerProps {
 
 const StatisticsContainer: React.FC<StatisticsContainerProps> = ({ stats }) => {
   return (
-    <div className="grid grid-cols-1 md:grid-cols-3 gap-6 mb-8">
+    <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
       <StatCard
         icon="📋"
         value={<CountUp end={stats.total} duration={0.8} />}
         label="Total Tasks"
-        className="bg-blue-50 border border-blue-100 transition-transform duration-200 hover:scale-105"
+        className="bg-gradient-to-br from-blue-50 to-indigo-50 border-blue-100/60"
       />
       <StatCard
         icon="⏳"
         value={<CountUp end={stats.active} duration={0.8} />}
-        label="Active Tasks"
-        className={`border transition-transform duration-200 hover:scale-105 ${
-          stats.active === 0 ? "bg-gray-100 border-gray-200" : "bg-yellow-50 border-yellow-100"
+        label="In Progress"
+        className={`border ${
+          stats.active === 0
+            ? 'bg-gradient-to-br from-gray-50 to-slate-50 border-gray-100'
+            : 'bg-gradient-to-br from-amber-50 to-orange-50 border-amber-100/60'
         }`}
       />
       <StatCard
         icon="✅"
         value={<CountUp end={stats.completed} duration={0.8} />}
-        label="Completed Tasks"
-        className="bg-green-50 border border-green-100 transition-transform duration-200 hover:scale-105"
+        label="Completed"
+        className="bg-gradient-to-br from-green-50 to-emerald-50 border-green-100/60"
       />
     </div>
   );
